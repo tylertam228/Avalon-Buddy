@@ -11,6 +11,7 @@ window.LOCALES.en = {
   first: 'First leader',
   second: 'Next leader',
   random: 'Random',
+  randomSeats: 'Random seats',
   order: 'Leader order',
   dir: 'Then rotate',
   cw: 'Clockwise',

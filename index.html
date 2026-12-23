@@ -61,6 +61,15 @@ function setupView() {
     document.querySelector('input').focus();
   };
   const move = i => { [S.names[i - 1], S.names[i]] = [S.names[i], S.names[i - 1]]; render(); };
+  const shuffle = () => {
+    const leader = S.names[setup.first];
+    for (let i = S.names.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [S.names[i], S.names[j]] = [S.names[j], S.names[i]];
+    }
+    setup.first = Math.max(0, S.names.indexOf(leader));
+    render();
+  };
 
   if (setup.first >= n) setup.first = 0;
 
@@ -80,6 +89,7 @@ function setupView() {
     h('div', { className: 'setup' },
       h('div', {},
         h('form', { className: 'row', onsubmit: add }, input, h('button', { disabled: n >= 10 }, t('add'))),
+        n >= 2 && row(btn(t('randomSeats'), shuffle)),
         h('ol', {}, S.names.map((name, i) => h('li', { className: 'row' }, `${i + 1}. ${name}`,
           btn('↑ ' + t('up'), () => move(i), { disabled: i === 0 }),
           btn('✕ ' + t('remove'), () => { S.names.splice(i, 1); render(); }))))),

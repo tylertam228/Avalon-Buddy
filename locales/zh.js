@@ -11,6 +11,7 @@ window.LOCALES.zh = {
   first: '第一位隊長',
   second: '下一位隊長',
   random: '隨機',
+  randomSeats: '隨機座位',
   order: '隊長次序',
   dir: '之後輪替方向',
   cw: '順時針',
