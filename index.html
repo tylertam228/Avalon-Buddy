@@ -7,7 +7,9 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div class="row"><button id="lang"></button></div>
+<div class="bar"><button id="lang" type="button">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg>
+</button></div>
 <div id="logo" aria-hidden="true"></div>
 <main id="app"></main>
 <script src="locales/zh.js"></script>
@@ -69,18 +71,19 @@ function setupView() {
 
   return [
     h('h1', {}, t('title')),
-    h('p', {}, t('seats')),
-    h('form', { className: 'row', onsubmit: add }, input, h('button', { disabled: n >= 10 }, t('add'))),
-    h('ol', {}, S.names.map((name, i) => h('li', { className: 'row' }, `${i + 1}. ${name}`,
-      btn('↑ ' + t('up'), () => move(i), { disabled: i === 0 }),
-      btn('✕ ' + t('remove'), () => { S.names.splice(i, 1); render(); })))),
-    n >= 5 && [
-      row(select(t('first'), setup.first, players, v => { setup.first = v; }),
-        btn('🎲 ' + t('random'), () => { setup.first = Math.floor(Math.random() * n); render(); })),
-      row(select(t('dir'), setup.dir, [[1, t('cw')], [-1, t('ccw')]], v => { setup.dir = v; })),
-      preview(),
-      row(btn(t('start'), () => { S.past = []; act(newGame([...S.names], setup.first, setup.dir)); }, { className: 'primary' })),
-    ],
+    n >= 5 && row(
+      select(t('first'), setup.first, players, v => { setup.first = v; }),
+      btn(t('random'), () => { setup.first = Math.floor(Math.random() * n); render(); }),
+      select(t('dir'), setup.dir, [[1, t('cw')], [-1, t('ccw')]], v => { setup.dir = v; }),
+      btn(t('start'), () => { S.past = []; act(newGame([...S.names], setup.first, setup.dir)); }, { className: 'primary' })),
+    h('p', { className: 'hint' }, t('seats')),
+    h('div', { className: 'setup' },
+      h('div', {},
+        h('form', { className: 'row', onsubmit: add }, input, h('button', { disabled: n >= 10 }, t('add'))),
+        h('ol', {}, S.names.map((name, i) => h('li', { className: 'row' }, `${i + 1}. ${name}`,
+          btn('↑ ' + t('up'), () => move(i), { disabled: i === 0 }),
+          btn('✕ ' + t('remove'), () => { S.names.splice(i, 1); render(); }))))),
+      n >= 5 && preview()),
   ];
 }
 
@@ -118,8 +121,8 @@ function preview() {
   const order = i => seatAfter(0, setup.dir, i - setup.first, n) + 1;
   return h('div', { className: 'ring' },
     arrow(setup.first, n - 1, setup.dir, n),
-    S.names.map((name, i) => place(h('div', { className: 'seat preview' + (i === setup.first ? ' team' : '') },
-      h('strong', {}, i === setup.first ? '👑 1' : String(order(i))), h('div', {}, name)), i, n)),
+    S.names.map((name, i) => place(h('div', { className: 'seat preview' + (i === setup.first ? ' team leader' : '') },
+      h('strong', {}, String(order(i))), h('div', {}, name)), i, n)),
     h('div', { className: 'center' }, t('order'), h('div', {}, setup.dir === 1 ? '↻ ' + t('cw') : '↺ ' + t('ccw'))));
 }
 
@@ -137,8 +140,8 @@ function ring(g) {
       else if (picked.length < size) picked.push(i);
       render();
     };
-    const el = btn([isLeader && '👑 ', name, v !== undefined && h('div', {}, v ? '✓ ' + t('yes') : '✗ ' + t('no'))].filter(Boolean), null, {
-      className: 'seat' + (onTeam ? ' team' : '') + (v === true ? ' yes' : v === false ? ' no' : ''),
+    const el = btn([name, v !== undefined && h('div', {}, v ? '✓ ' + t('yes') : '✗ ' + t('no'))].filter(Boolean), null, {
+      className: 'seat' + (onTeam ? ' team' : '') + (isLeader ? ' leader' : '') + (v === true ? ' yes' : v === false ? ' no' : ''),
       disabled: g.phase !== 'team' && g.phase !== 'vote',
     });
     el.onclick = tap;
@@ -154,7 +157,7 @@ function ring(g) {
 function controls(g) {
   if (g.phase === 'team') {
     return [
-      h('p', {}, `👑 ${g.names[leader(g)]}${t('colon')}${t('pick', { n: teamSize(g) })} (${picked.length}/${teamSize(g)})`),
+      h('p', { className: 'leader-line' }, `${g.names[leader(g)]}${t('colon')}${t('pick', { n: teamSize(g) })} (${picked.length}/${teamSize(g)})`),
       row(btn(t('toVote'), () => act(propose(g, picked)), { className: 'primary', disabled: picked.length !== teamSize(g) })),
     ];
   }
@@ -204,7 +207,7 @@ function gameView(g) {
       h('div', {}, `✓ ${t('yes')}${t('colon')}${by(true)}`),
       h('div', {}, `✗ ${t('no')}${t('colon')}${by(false)}`),
       e.approved && h('div', {}, e.fails === null ? t('pending') : t('cards', { s: e.team.length - e.fails, f: e.fails })));
-  }).reverse();
+  });
 
   return [h('div', { className: 'game' },
     h('div', {},
@@ -220,13 +223,15 @@ function render() {
   localStorage.setItem(KEY, JSON.stringify(S));
   document.documentElement.lang = t('htmlLang');
   document.title = t('title');
-  document.getElementById('lang').textContent = t('other');
+  document.getElementById('lang').ariaLabel = t('other');
+  document.getElementById('lang').title = t('other');
   const view = S.game ? gameView(S.game) : setupView();
-  // keep the history scroll position across re-renders
-  const scroll = document.getElementById('history')?.scrollTop ?? 0;
   document.body.classList.toggle('playing', !!S.game);
   document.getElementById('app').replaceChildren(...view.flat(2).filter(Boolean));
-  if (S.game) document.getElementById('history').scrollTop = scroll;
+  if (S.game) {
+    const history = document.getElementById('history');
+    history.scrollTop = history.scrollHeight;
+  }
 }
 
 document.getElementById('lang').onclick = () => { S.lang = S.lang === 'zh' ? 'en' : 'zh'; render(); };
