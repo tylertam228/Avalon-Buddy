@@ -4,30 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>阿瓦隆 桌上助手</title>
-<style>
-  :root { color-scheme: dark; }
-  body { font-family: system-ui, sans-serif; background: #14171f; color: #eee; max-width: 560px; margin: 0 auto; padding: 12px; }
-  button, input, select { font: inherit; color: inherit; background: #262b38; border: 1px solid #4a5166; border-radius: 8px; padding: 8px 12px; }
-  button { cursor: pointer; }
-  button:disabled { opacity: .4; cursor: default; }
-  .primary { background: #3b5bdb; border-color: #3b5bdb; }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: center; margin: 10px 0; }
-  .ring { position: relative; width: 100%; aspect-ratio: 1; }
-  .seat { position: absolute; transform: translate(-50%, -50%); width: 19%; min-height: 56px; padding: 4px; overflow-wrap: anywhere; font-size: .85rem; }
-  .seat.team { border: 3px solid #fcc419; }
-  .seat.yes, .good { background: #2b8a3e; }
-  .seat.no, .evil { background: #c92a2a; }
-  .center { position: absolute; inset: 30%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
-  .quest { flex: 1; align-self: stretch; border: 1px solid #4a5166; border-radius: 8px; padding: 4px 2px; min-width: 0; text-align: center; font-size: .8rem; }
-  .quest.now { border: 3px solid #fcc419; }
-  ol { padding-left: 0; list-style: none; }
-  li { margin: 6px 0; }
-  #log li { background: #1d212c; border-radius: 8px; padding: 8px; }
-  h1 { font-size: 1.2rem; text-align: center; }
-</style>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div class="row"><button id="lang"></button></div>
+<div id="logo" aria-hidden="true"></div>
 <main id="app"></main>
 <script src="locales/zh.js"></script>
 <script src="locales/en.js"></script>
@@ -41,7 +22,7 @@ try { S = { ...blank, ...JSON.parse(localStorage.getItem(KEY)) }; } catch { /* c
 
 // unsaved in-progress taps and setup choices
 let picked = [], votes = [], fails = 0;
-const setup = { first: 0, second: null, dir: 1 };
+const setup = { first: 0, dir: 1 };
 
 // h() builds DOM nodes; names are always inserted as text, never as HTML
 function h(tag, props, ...kids) {
@@ -80,7 +61,6 @@ function setupView() {
   const move = i => { [S.names[i - 1], S.names[i]] = [S.names[i], S.names[i - 1]]; render(); };
 
   if (setup.first >= n) setup.first = 0;
-  if (n >= 5 && (setup.second === null || setup.second >= n || setup.second === setup.first)) setup.second = (setup.first + setup.dir + n) % n;
 
   const select = (label, value, options, onchange) => h('label', {}, label + ' ',
     h('select', { onchange: e => { onchange(+e.target.value); render(); } },
@@ -95,18 +75,59 @@ function setupView() {
       btn('↑ ' + t('up'), () => move(i), { disabled: i === 0 }),
       btn('✕ ' + t('remove'), () => { S.names.splice(i, 1); render(); })))),
     n >= 5 && [
-      row(select(t('first'), setup.first, players, v => { setup.first = v; setup.second = null; })),
-      row(select(t('dir'), setup.dir, [[1, t('cw')], [-1, t('ccw')]], v => { setup.dir = v; setup.second = null; })),
-      row(select(t('second'), setup.second, players.filter(p => p[0] !== setup.first), v => { setup.second = v; })),
-      row(btn(t('start'), () => { S.past = []; act(newGame([...S.names], setup.first, setup.second, setup.dir)); }, { className: 'primary' })),
+      row(select(t('first'), setup.first, players, v => { setup.first = v; }),
+        btn('🎲 ' + t('random'), () => { setup.first = Math.floor(Math.random() * n); render(); })),
+      row(select(t('dir'), setup.dir, [[1, t('cw')], [-1, t('ccw')]], v => { setup.dir = v; })),
+      preview(),
+      row(btn(t('start'), () => { S.past = []; act(newGame([...S.names], setup.first, setup.dir)); }, { className: 'primary' })),
     ],
   ];
 }
 
+// seat centre in % of the ring; seat 0 at the top, increasing clockwise
+function point(i, n, radius) {
+  const a = (2 * Math.PI * i) / n - Math.PI / 2;
+  return [50 + radius * Math.cos(a), 50 + radius * Math.sin(a)];
+}
+function place(el, i, n) {
+  const [x, y] = point(i, n, 40);
+  el.style.left = x + '%';
+  el.style.top = y + '%';
+  return el;
+}
+
+// curved arrow inside the ring, from seat `from`, `steps` seats along direction `dir`
+function arrow(from, steps, dir, n) {
+  const svg = (tag, attrs, ...kids) => {
+    const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const k in attrs) el.setAttribute(k, attrs[k]);
+    el.append(...kids);
+    return el;
+  };
+  const r = 27;
+  const d = `M ${point(from, n, r)} A ${r} ${r} 0 ${steps * 2 > n ? 1 : 0} ${dir === 1 ? 1 : 0} ${point(from + dir * steps, n, r)}`;
+  return svg('svg', { viewBox: '0 0 100 100', class: 'arrow', 'aria-hidden': 'true' },
+    svg('marker', { id: 'head', viewBox: '0 0 10 10', refX: 6, refY: 5, markerWidth: 4, markerHeight: 4, orient: 'auto' },
+      svg('path', { d: 'M0 0L10 5L0 10z', fill: '#fcc419' })),
+    svg('path', { d, fill: 'none', stroke: '#fcc419', 'stroke-width': 1.5, 'marker-end': 'url(#head)' }));
+}
+
+// setup preview: numbers show the order in which players become leader
+function preview() {
+  const n = S.names.length;
+  const order = i => seatAfter(0, setup.dir, i - setup.first, n) + 1;
+  return h('div', { className: 'ring' },
+    arrow(setup.first, n - 1, setup.dir, n),
+    S.names.map((name, i) => place(h('div', { className: 'seat preview' + (i === setup.first ? ' team' : '') },
+      h('strong', {}, i === setup.first ? '👑 1' : String(order(i))), h('div', {}, name)), i, n)),
+    h('div', { className: 'center' }, t('order'), h('div', {}, setup.dir === 1 ? '↻ ' + t('cw') : '↺ ' + t('ccw'))));
+}
+
 function ring(g) {
   const n = g.names.length, size = teamSize(g);
-  return h('div', { className: 'ring' }, g.names.map((name, i) => {
-    const a = (2 * Math.PI * i) / n - Math.PI / 2;
+  const choosing = g.phase === 'team' || g.phase === 'vote';
+  const next = seatAfter(leader(g), g.dir, 1, n);
+  return h('div', { className: 'ring' }, choosing && arrow(leader(g), 1, g.dir, n), g.names.map((name, i) => {
     const onTeam = (g.phase === 'team' ? picked : g.team).includes(i);
     const v = g.phase === 'vote' ? votes[i] : undefined;
     const isLeader = i === leader(g) && (g.phase === 'team' || g.phase === 'vote');
@@ -122,11 +143,10 @@ function ring(g) {
     });
     el.onclick = tap;
     if (g.phase === 'team') el.ariaPressed = String(onTeam);
-    el.style.left = 50 + 40 * Math.cos(a) + '%';
-    el.style.top = 50 + 40 * Math.sin(a) + '%';
-    return el;
+    return place(el, i, n);
   }), h('div', { className: 'center' },
     h('div', {}, g.dir === 1 ? '↻ ' + t('cw') : '↺ ' + t('ccw')),
+    choosing && h('div', {}, `${t('second')}${t('colon')}${g.names[next]}`),
     h('div', {}, `${t('rejects')} ${g.rejects}/5`)));
 }
 
@@ -186,14 +206,14 @@ function gameView(g) {
       e.approved && h('div', {}, e.fails === null ? t('pending') : t('cards', { s: e.team.length - e.fails, f: e.fails })));
   }).reverse();
 
-  return [
-    row(quests),
-    ring(g),
-    controls(g),
-    row(btn('↶ ' + t('undo'), undo, { disabled: S.past.length < 2 }),
-      btn(t('reset'), () => { if (confirm(t('resetAsk'))) { S.game = null; S.past = []; clearDraft(); render(); } })),
-    log.length > 0 && [h('h1', {}, t('history')), h('ol', { id: 'log' }, log)],
-  ];
+  return [h('div', { className: 'game' },
+    h('div', {},
+      row(quests),
+      ring(g),
+      controls(g),
+      row(btn('↶ ' + t('undo'), undo, { disabled: S.past.length < 2 }),
+        btn(t('reset'), () => { if (confirm(t('resetAsk'))) { S.game = null; S.past = []; clearDraft(); render(); } }))),
+    h('aside', { id: 'history' }, h('h1', {}, t('history')), h('ol', { id: 'log' }, log)))];
 }
 
 function render() {
@@ -202,7 +222,11 @@ function render() {
   document.title = t('title');
   document.getElementById('lang').textContent = t('other');
   const view = S.game ? gameView(S.game) : setupView();
+  // keep the history scroll position across re-renders
+  const scroll = document.getElementById('history')?.scrollTop ?? 0;
+  document.body.classList.toggle('playing', !!S.game);
   document.getElementById('app').replaceChildren(...view.flat(2).filter(Boolean));
+  if (S.game) document.getElementById('history').scrollTop = scroll;
 }
 
 document.getElementById('lang').onclick = () => { S.lang = S.lang === 'zh' ? 'en' : 'zh'; render(); };

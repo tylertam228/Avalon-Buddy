@@ -10,6 +10,8 @@ window.LOCALES.en = {
   remove: 'Remove',
   first: 'First leader',
   second: 'Next leader',
+  random: 'Random',
+  order: 'Leader order',
   dir: 'Then rotate',
   cw: 'Clockwise',
   ccw: 'Anti-clockwise',
