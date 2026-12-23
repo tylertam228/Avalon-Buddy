@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>阿瓦隆 桌上助手</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=night">
 </head>
 <body>
 <div class="bar"><button id="lang" type="button">
@@ -12,19 +12,21 @@
 </button></div>
 <div id="logo" aria-hidden="true"></div>
 <main id="app"></main>
-<script src="locales/zh.js"></script>
-<script src="locales/en.js"></script>
-<script src="i18n.js"></script>
-<script src="rules.js"></script>
+<script src="locales/zh.js?v=night"></script>
+<script src="locales/en.js?v=night"></script>
+<script src="i18n.js?v=night"></script>
+<script src="rules.js?v=night"></script>
 <script>
 const KEY = 'avalon';
-const blank = { lang: 'zh', names: [], game: null, past: [] };
+const blank = { lang: 'zh', names: [], game: null, past: [], discord: false };
 let S = blank;
 try { S = { ...blank, ...JSON.parse(localStorage.getItem(KEY)) }; } catch { /* corrupt save: start fresh */ }
 
 // unsaved in-progress taps and setup choices
 let picked = [], votes = [], fails = 0;
-const setup = { first: 0, dir: 1 };
+const setup = { first: 0, dir: 1, roles: { percival: false, morgana: false, mordred: false, oberon: false } };
+const PAUSE = 5;
+let host = { run: 0, line: '', count: 0, on: false };
 
 // h() builds DOM nodes; names are always inserted as text, never as HTML
 function h(tag, props, ...kids) {
@@ -36,16 +38,163 @@ const btn = (label, onclick, props) => h('button', { type: 'button', onclick, ..
 const row = (...kids) => h('div', { className: 'row' }, ...kids);
 
 function clearDraft() { picked = []; votes = []; fails = 0; }
+function stopHost() {
+  host.run++;
+  host.on = false;
+  host.line = '';
+  host.count = 0;
+  speechSynthesis.cancel();
+  if (clip) { clip.pause(); clip = null; }
+}
 function act(next) {
+  const prev = S.game;
   S.past.push(S.game);
   S.game = next;
   clearDraft();
   render();
+  notifyDiscord(prev, next);
+}
+function notifyDiscord(prev, next) {
+  if (!S.discord || !next) return;
+  const text = discordText(prev, next);
+  if (text) fetch('/log', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: text }) }).catch(() => {});
+}
+function discordText(prev, next) {
+  const list = seats => seats.map(i => next.names[i]).join(t('listSep')) || '—';
+  if (next.phase === 'team' && prev?.phase === 'night') return t('start');
+  if (next.phase === 'over' || next.phase === 'assassin') {
+    const end = next.phase === 'over' ? t(next.winner === 'good' ? 'goodWins' : 'evilWins') : t('assassin');
+    const last = next.log[next.log.length - 1];
+    return last ? `${entryText(last, list)}\n${end}` : end;
+  }
+  const last = next.log[next.log.length - 1];
+  const before = prev?.log[prev.log.length - 1];
+  if (!last || (before && before.fails === last.fails && prev.log.length === next.log.length)) return '';
+  return entryText(last, list);
+}
+function entryText(e, list) {
+  const by = v => list(e.votes.map((vote, i) => vote === v ? i : -1).filter(i => i >= 0));
+  return [
+    `${t('quest')} ${e.quest + 1} · ${t('leader')} ${S.game.names[e.leader]} · ${t(e.approved ? 'approved' : 'rejected')}`,
+    `${t('team')}${t('colon')}${list(e.team)}`,
+    `${t('yes')}${t('colon')}${by(true)}`,
+    `${t('no')}${t('colon')}${by(false)}`,
+    e.approved ? (e.fails === null ? t('pending') : t('cards', { s: e.team.length - e.fails, f: e.fails })) : '',
+  ].filter(Boolean).join('\n');
 }
 function undo() {
+  stopHost();
   S.game = S.past.pop();
   clearDraft();
   render();
+}
+
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+let clip;
+function cantoneseVoice() {
+  const voices = speechSynthesis.getVoices();
+  return voices.find(v => /善怡（增強音質）|Sinji \(Enhanced\)/i.test(v.name))
+    || voices.find(v => v.lang === 'yue-HK' || v.lang === 'zh-HK' || /善怡|Sinji|Sin-ji/i.test(v.name));
+}
+function speakLocal(text) {
+  return new Promise(resolve => {
+    const line = new SpeechSynthesisUtterance(text);
+    const voice = cantoneseVoice();
+    if (voice) line.voice = voice;
+    line.lang = voice?.lang || 'zh-HK';
+    line.onend = line.onerror = resolve;
+    speechSynthesis.speak(line);
+  });
+}
+function unlockAudio() {
+  clip = new Audio('data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQQAAAAAAA==');
+  clip.play().catch(() => {});
+}
+async function speak(text) {
+  const res = await fetch('/speak?lang=' + S.lang + '&text=' + encodeURIComponent(text));
+  if (!res.ok) throw new Error('speak failed');
+  const url = URL.createObjectURL(await res.blob());
+  await new Promise((resolve, reject) => {
+    clip = new Audio(url);
+    clip.onended = resolve;
+    clip.onerror = reject;
+    clip.play().catch(reject);
+  });
+  URL.revokeObjectURL(url);
+}
+function nightLines(roles = {}) {
+  if (S.lang === 'en') {
+    const steps = [
+      { line: 'Everyone, close your eyes.', pause: 'wait' },
+      { line: roles.oberon ? 'Minions, open your eyes and confirm your allies. Oberon, keep your eyes closed.' : 'Minions, open your eyes and confirm your allies.', pause: 'count' },
+      { line: 'Minions, close your eyes.', pause: 'wait' },
+      { line: roles.mordred ? 'Merlin, open your eyes. Minions, raise your thumbs. Mordred, do not raise your thumb.' : 'Merlin, open your eyes. Minions, raise your thumbs.', pause: 'count' },
+      { line: 'Minions, put your thumbs down. Merlin, close your eyes.', pause: 'wait' },
+    ];
+    if (roles.percival) {
+      steps.push({ line: roles.morgana ? 'Percival, open your eyes. Merlin and Morgana, raise your thumbs.' : 'Percival, open your eyes. Merlin, raise your thumb.', pause: 'count' });
+      steps.push({ line: roles.morgana ? 'Merlin and Morgana, put your thumbs down. Percival, close your eyes.' : 'Merlin, put your thumb down. Percival, close your eyes.', pause: 'wait' });
+    }
+    steps.push({ line: 'Everyone, open your eyes. The game begins.', pause: 'none' });
+    return steps;
+  }
+  const steps = [
+    { line: '請大家瞇埋眼。', pause: 'wait' },
+    { line: roles.oberon ? '爪牙請開眼，確認你嘅同伴。奧伯倫唔好開眼。' : '爪牙請開眼，確認你嘅同伴。', pause: 'count' },
+    { line: '爪牙請閉眼。', pause: 'wait' },
+    { line: roles.mordred ? '梅林請開眼。爪牙請豎起手指公。莫德雷德唔好豎起。' : '梅林請開眼。爪牙請豎起手指公。', pause: 'count' },
+    { line: '爪牙請放下手指公。梅林請閉眼。', pause: 'wait' },
+  ];
+  if (roles.percival) {
+    steps.push({ line: roles.morgana ? '派西維爾請開眼。梅林同摩甘娜請豎起手指公。' : '派西維爾請開眼。梅林請豎起手指公。', pause: 'count' });
+    steps.push({ line: roles.morgana ? '梅林同摩甘娜請放下手指公。派西維爾請閉眼。' : '梅林請放下手指公。派西維爾請閉眼。', pause: 'wait' });
+  }
+  steps.push({ line: '請大家打開眼。遊戲開始。', pause: 'none' });
+  return steps;
+}
+async function runNight() {
+  const id = ++host.run;
+  host.on = true;
+  const steps = nightLines(S.game.roles);
+  for (const step of steps) {
+    if (id !== host.run) return;
+    host.line = step.line;
+    host.count = 0;
+    render();
+    await speak(step.line);
+    if (step.pause === 'wait') {
+      for (let n = 3; n >= 1; n--) {
+        if (id !== host.run) return;
+        host.count = n;
+        render();
+        await wait(1000);
+      }
+    } else if (step.pause === 'count') {
+      const spoken = speak(S.lang === 'en' ? 'five, four, three, two, one' : '五、四、三、二、一');
+      for (let n = PAUSE; n >= 1; n--) {
+        if (id !== host.run) return;
+        host.count = n;
+        render();
+        await wait(1000);
+      }
+      await spoken;
+    }
+  }
+  if (id !== host.run) return;
+  host.on = false;
+  act(finishNight(S.game));
+}
+function nightView() {
+  return [
+    h('h1', {}, t('night')),
+    h('p', { className: 'hint' }, host.line || t('nightHint')),
+    host.count > 0 && h('p', { className: 'count' }, String(host.count)),
+    row(
+      btn(t('host'), () => { unlockAudio(); runNight(); }, { className: 'primary', disabled: host.on }),
+      btn(t('skipNight'), () => { stopHost(); act(finishNight(S.game)); })),
+    row(btn('↶ ' + t('undo'), undo, { disabled: S.past.length < 2 }),
+      btn(t('reset'), () => { if (confirm(t('resetAsk'))) { stopHost(); S.game = null; S.past = []; clearDraft(); render(); } })),
+  ];
 }
 
 function setupView() {
@@ -84,7 +233,10 @@ function setupView() {
       select(t('first'), setup.first, players, v => { setup.first = v; }),
       btn(t('random'), () => { setup.first = Math.floor(Math.random() * n); render(); }),
       select(t('dir'), setup.dir, [[1, t('cw')], [-1, t('ccw')]], v => { setup.dir = v; }),
-      btn(t('start'), () => { S.past = []; act(newGame([...S.names], setup.first, setup.dir)); }, { className: 'primary' })),
+      btn(t('start'), () => { S.past = []; act(newGame([...S.names], setup.first, setup.dir, { ...setup.roles })); }, { className: 'primary' })),
+    n >= 5 && h('div', { className: 'roles' }, ['percival', 'morgana', 'mordred', 'oberon'].map(role =>
+      h('label', {}, h('input', { type: 'checkbox', checked: setup.roles[role], onchange: e => { setup.roles[role] = e.target.checked; } }), ' ' + t(role)))),
+    h('label', { className: 'row' }, h('input', { type: 'checkbox', checked: !!S.discord, onchange: e => { S.discord = e.target.checked; render(); } }), t('discord')),
     h('p', { className: 'hint' }, t('seats')),
     h('div', { className: 'setup' },
       h('div', {},
@@ -201,6 +353,7 @@ function controls(g) {
 }
 
 function gameView(g) {
+  if (g.phase === 'night') return nightView();
   const list = seats => seats.map(i => g.names[i]).join(t('listSep')) || '—';
   const quests = [0, 1, 2, 3, 4].map(q => h('div', {
     className: 'quest' + (g.results[q] === true ? ' good' : g.results[q] === false ? ' evil' : q === g.results.length && g.phase !== 'over' ? ' now' : ''),
@@ -225,7 +378,8 @@ function gameView(g) {
       ring(g),
       controls(g),
       row(btn('↶ ' + t('undo'), undo, { disabled: S.past.length < 2 }),
-        btn(t('reset'), () => { if (confirm(t('resetAsk'))) { S.game = null; S.past = []; clearDraft(); render(); } }))),
+        btn(t('reset'), () => { if (confirm(t('resetAsk'))) { stopHost(); S.game = null; S.past = []; clearDraft(); render(); } })),
+      h('label', { className: 'row' }, h('input', { type: 'checkbox', checked: !!S.discord, onchange: e => { S.discord = e.target.checked; render(); } }), t('discord'))),
     h('aside', { id: 'history' }, h('h1', {}, t('history')), h('ol', { id: 'log' }, log)))];
 }
 
@@ -238,10 +392,8 @@ function render() {
   const view = S.game ? gameView(S.game) : setupView();
   document.body.classList.toggle('playing', !!S.game);
   document.getElementById('app').replaceChildren(...view.flat(2).filter(Boolean));
-  if (S.game) {
-    const history = document.getElementById('history');
-    history.scrollTop = history.scrollHeight;
-  }
+  const history = document.getElementById('history');
+  if (history) history.scrollTop = history.scrollHeight;
 }
 
 document.getElementById('lang').onclick = () => { S.lang = S.lang === 'zh' ? 'en' : 'zh'; render(); };

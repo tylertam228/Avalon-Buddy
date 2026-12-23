@@ -12,6 +12,8 @@ button.primary { background-color: #b99a4f; border-color: #e3c888; color: #06191
   background: url(themes/logo-sword.jpg) center / cover; }
 h1 { font-size: 1.2rem; text-align: center; color: #e3c888; font-family: "Songti TC", "Noto Serif TC", Georgia, serif; }
 .hint, .leader-line, #app > p { text-align: center; }
+.roles { display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: center; margin: 8px 0; }
+.count { font-size: 3rem; text-align: center; color: #e3c888; margin: 8px 0; }
 .leader-line::before { content: ''; display: inline-block; width: 1.1em; height: 1.1em; margin-right: .35em; vertical-align: -.15em;
   border-radius: 50%; background: url(themes/crown.jpg) center / cover; }
 

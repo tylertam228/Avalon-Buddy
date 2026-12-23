@@ -9,10 +9,15 @@ const TEAM_SIZES = {
 };
 
 // Seats are array indexes, increasing clockwise. dir: 1 = clockwise, -1 = anti-clockwise.
-function newGame(names, first, dir) {
+function newGame(names, first, dir, roles = {}) {
   if (!TEAM_SIZES[names.length]) throw new Error('5-10 players');
   if (!(first in names) || (dir !== 1 && dir !== -1)) throw new Error('bad leader');
-  return { names, first, dir, proposals: 0, rejects: 0, phase: 'team', team: [], results: [], log: [], winner: null };
+  return { names, first, dir, roles, proposals: 0, rejects: 0, phase: 'night', team: [], results: [], log: [], winner: null };
+}
+
+function finishNight(g) {
+  if (g.phase !== 'night') throw new Error('not night');
+  return { ...g, phase: 'team' };
 }
 
 // seat reached after moving `steps` places from `from` in direction `dir`
