@@ -65,21 +65,24 @@ function discordText(prev, next) {
   if (next.phase === 'over' || next.phase === 'assassin') {
     const end = next.phase === 'over' ? t(next.winner === 'good' ? 'goodWins' : 'evilWins') : t('assassin');
     const last = next.log[next.log.length - 1];
-    return last ? `${entryText(last, list)}\n${end}` : end;
+    return last ? `${entryText(last, list, next.names)}\n${end}` : end;
   }
   const last = next.log[next.log.length - 1];
   const before = prev?.log[prev.log.length - 1];
   if (!last || (before && before.fails === last.fails && prev.log.length === next.log.length)) return '';
-  return entryText(last, list);
+  if (last.approved && last.fails === null) return '';
+  return entryText(last, list, next.names);
 }
-function entryText(e, list) {
+function entryText(e, list, names) {
   const by = v => list(e.votes.map((vote, i) => vote === v ? i : -1).filter(i => i >= 0));
   return [
-    `${t('quest')} ${e.quest + 1} · ${t('leader')} ${S.game.names[e.leader]} · ${t(e.approved ? 'approved' : 'rejected')}`,
+    '=========',
+    `${t('quest')} ${e.quest + 1} · ${t('leader')} ${names[e.leader]} · ${t(e.approved ? 'approved' : 'rejected')}`,
     `${t('team')}${t('colon')}${list(e.team)}`,
-    `${t('yes')}${t('colon')}${by(true)}`,
-    `${t('no')}${t('colon')}${by(false)}`,
-    e.approved ? (e.fails === null ? t('pending') : t('cards', { s: e.team.length - e.fails, f: e.fails })) : '',
+    `✓ ${t('yes')}${t('colon')}${by(true)}`,
+    `✗ ${t('no')}${t('colon')}${by(false)}`,
+    e.approved ? t('cards', { s: e.team.length - e.fails, f: e.fails }) : '',
+    '=========',
   ].filter(Boolean).join('\n');
 }
 function undo() {
