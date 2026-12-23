@@ -389,6 +389,7 @@ function render() {
   document.title = t('title');
   document.getElementById('lang').ariaLabel = t('other');
   document.getElementById('lang').title = t('other');
+  document.getElementById('lang').disabled = host.on;
   const view = S.game ? gameView(S.game) : setupView();
   document.body.classList.toggle('playing', !!S.game);
   document.getElementById('app').replaceChildren(...view.flat(2).filter(Boolean));
@@ -396,7 +397,7 @@ function render() {
   if (history) history.scrollTop = history.scrollHeight;
 }
 
-document.getElementById('lang').onclick = () => { S.lang = S.lang === 'zh' ? 'en' : 'zh'; render(); };
+document.getElementById('lang').onclick = () => { if (host.on) return; S.lang = S.lang === 'zh' ? 'en' : 'zh'; render(); };
 render();
 </script>
 </body>
